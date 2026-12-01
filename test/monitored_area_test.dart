@@ -48,6 +48,34 @@ void main() {
   });
 
   group('MonitoredAreaService Change Detection Tests', () {
+    test('dismissed alerts stay in summary while new changes can alert', () async {
+      final service = MonitoredAreaService();
+      final area = MonitoredArea.circle(
+        id: 'dismiss-area',
+        name: '测试区域',
+        centerLat: 39.9042,
+        centerLng: 116.4074,
+        radiusMeters: 3000,
+      );
+      await service.saveArea(area);
+      final first = (await service.simulateTestChanges(area.id, []))!;
+      final firstIds = first.records.map((record) => record.id).toSet();
+
+      await service.dismissAlerts(firstIds);
+      expect(await service.getDismissedAlertIds(), firstIds);
+      expect((await service.getUnreadSummaries()).single.records.single.id,
+          first.records.single.id);
+
+      final next = (await service.simulateTestChanges(area.id, []))!;
+      expect(firstIds.contains(next.records.single.id), isFalse);
+      expect((await service.getDismissedAlertIds()).contains(next.records.single.id),
+          isFalse);
+
+      await service.markAllSummariesAsRead();
+      expect(await service.getDismissedAlertIds(), isEmpty);
+      expect(await service.getUnreadSummaries(), isEmpty);
+    });
+
     test('baseline snapshot does not trigger false alerts on first run', () async {
       final service = MonitoredAreaService();
 

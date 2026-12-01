@@ -183,7 +183,7 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
   final MonitoredAreaService _monitoredAreaService = MonitoredAreaService();
   List<MonitoredArea> _monitoredAreas = [];
   List<AreaChangeSummary> _unreadAreaChangeSummaries = [];
-  bool _monitoredBannerDismissed = false;
+  Set<String> _dismissedAreaAlertIds = {};
   bool _isSelectingMonitoredArea = false;
   bool _showMonitoredAreasOnMap = true;
   String? _peekMonitoredAreaId;
@@ -2739,11 +2739,13 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
     try {
       final areas = await _monitoredAreaService.getAreas();
       final unread = await _monitoredAreaService.getUnreadSummaries();
+      final dismissed = await _monitoredAreaService.getDismissedAlertIds();
       final showOnMap = await _monitoredAreaService.isShowAreasOnMap();
       if (!mounted) return;
       setState(() {
         _monitoredAreas = areas;
         _unreadAreaChangeSummaries = unread;
+        _dismissedAreaAlertIds = dismissed;
         _showMonitoredAreasOnMap = showOnMap;
       });
     } catch (e) {
@@ -2754,16 +2756,13 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
   Future<void> _checkMonitoredAreaChanges() async {
     if (_cameras.isEmpty) return;
     try {
-      final newSummaries = await _monitoredAreaService.checkChanges(_cameras);
+      await _monitoredAreaService.checkChanges(_cameras);
       final unread = await _monitoredAreaService.getUnreadSummaries();
       final areas = await _monitoredAreaService.getAreas();
       if (!mounted) return;
       setState(() {
         _monitoredAreas = areas;
         _unreadAreaChangeSummaries = unread;
-        if (newSummaries.isNotEmpty) {
-          _monitoredBannerDismissed = false;
-        }
       });
     } catch (e) {
       print('检查监控区域变动失败: $e');
@@ -2933,7 +2932,7 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
         if (mounted) {
           setState(() {
             _unreadAreaChangeSummaries = [];
-            _monitoredBannerDismissed = true;
+            _dismissedAreaAlertIds = {};
           });
           _showToast('已将所有变动标记为已读');
         }
@@ -3025,12 +3024,25 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
     }
   }
 
+  List<AreaChangeSummary> get _pendingAreaAlerts => _unreadAreaChangeSummaries
+      .map((summary) => AreaChangeSummary(
+            areaId: summary.areaId,
+            areaName: summary.areaName,
+            detectedAt: summary.detectedAt,
+            records: summary.records
+                .where((record) => !_dismissedAreaAlertIds.contains(record.id))
+                .toList(),
+          ))
+      .where((summary) => summary.records.isNotEmpty)
+      .toList();
+
   Widget _buildMonitoredAreaAlertBanner() {
-    if (_unreadAreaChangeSummaries.isEmpty || _monitoredBannerDismissed) {
+    final pending = _pendingAreaAlerts;
+    if (pending.isEmpty) {
       return const SizedBox.shrink();
     }
-    final first = _unreadAreaChangeSummaries.first;
-    final totalChanges = _unreadAreaChangeSummaries.fold<int>(
+    final first = pending.first;
+    final totalChanges = pending.fold<int>(
       0,
       (sum, s) => sum + s.totalChanges,
     );
@@ -3133,11 +3145,13 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
             color: const Color(0xFF9A3412),
             padding: const EdgeInsets.all(4),
             constraints: const BoxConstraints(),
-            tooltip: '暂不提醒',
+            tooltip: '关闭提醒',
             onPressed: () {
+              final ids = pending.expand((s) => s.records).map((r) => r.id).toSet();
               setState(() {
-                _monitoredBannerDismissed = true;
+                _dismissedAreaAlertIds.addAll(ids);
               });
+              unawaited(_monitoredAreaService.dismissAlerts(ids));
             },
           ),
         ],
@@ -7775,10 +7789,10 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
                 children: [
                   FloatingActionButton.small(
                     heroTag: 'area-monitor-btn',
-                    backgroundColor: _unreadAreaChangeSummaries.isNotEmpty
+                    backgroundColor: _pendingAreaAlerts.isNotEmpty
                         ? const Color(0xFFEA580C)
                         : _primaryContainer,
-                    foregroundColor: _unreadAreaChangeSummaries.isNotEmpty
+                    foregroundColor: _pendingAreaAlerts.isNotEmpty
                         ? Colors.white
                         : _primary,
                     elevation: 2,
@@ -7792,7 +7806,7 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
                     },
                     child: const Icon(Icons.fence_rounded),
                   ),
-                  if (_unreadAreaChangeSummaries.isNotEmpty)
+                  if (_pendingAreaAlerts.isNotEmpty)
                     Positioned(
                       top: -4,
                       right: -4,
@@ -7805,7 +7819,7 @@ class _MapPageState extends State<MapPage> with WidgetsBindingObserver {
                           border: Border.all(color: Colors.white, width: 1.5),
                         ),
                         child: Text(
-                          '${_unreadAreaChangeSummaries.fold<int>(0, (sum, s) => sum + s.totalChanges)}',
+                          '${_pendingAreaAlerts.fold<int>(0, (sum, s) => sum + s.totalChanges)}',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 10,

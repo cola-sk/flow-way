@@ -9,6 +9,15 @@ export interface ReleaseNote {
 
 export const CHANGELOG: ReleaseNote[] = [
   {
+    version: '1.3.2',
+    date: '2026-12-01',
+    title: '摄像头变动提醒更贴心',
+    highlights: [
+      '关闭顶部变动提醒后，本次提醒和右侧数字气泡不再显示，变动明细仍可在区域摄像头变动汇总中查看。',
+      '后续出现新的摄像头变动时，仍会及时提醒。',
+    ],
+  },
+  {
     version: '1.3.1',
     date: '2026-11-06',
     title: '监控区域范围可以按需显示',

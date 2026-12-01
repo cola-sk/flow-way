@@ -12,6 +12,7 @@ class MonitoredAreaService {
 
   static const String _areasKey = 'monitored_areas_v1';
   static const String _unreadSummariesKey = 'monitored_area_unread_summaries_v1';
+  static const String _dismissedAlertIdsKey = 'monitored_area_dismissed_alert_ids_v1';
   static const String _snapshotPrefix = 'monitored_area_snapshot_';
   static const String _monitoringEnabledKey = 'settings_area_monitoring_enabled';
   static const String _showAreasOnMapKey = 'settings_area_show_on_map';
@@ -174,10 +175,28 @@ class MonitoredAreaService {
     }
   }
 
+  /// 已关闭顶部提醒的变动仍保留在汇总中。
+  Future<Set<String>> getDismissedAlertIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_dismissedAlertIdsKey) ?? []).toSet();
+  }
+
+  Future<void> dismissAlerts(Set<String> recordIds) async {
+    final prefs = await SharedPreferences.getInstance();
+    final ids = await getDismissedAlertIds();
+    ids.addAll(recordIds);
+    // 只保留仍在汇总中的记录，避免存储无限增长。
+    final summaries = await getUnreadSummaries();
+    final currentIds = summaries.expand((s) => s.records).map((r) => r.id).toSet();
+    ids.retainAll(currentIds);
+    await prefs.setStringList(_dismissedAlertIdsKey, ids.toList());
+  }
+
   /// 标记所有变动已读
   Future<void> markAllSummariesAsRead() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_unreadSummariesKey);
+    await prefs.remove(_dismissedAlertIdsKey);
   }
 
   /// 标记特定区域变动已读
